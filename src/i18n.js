@@ -7,7 +7,7 @@
 //   - T: the status line and the buttons, { en, fr } (Gladys shows the one
 //     of the user).
 // No brand in any name: NVE and Varsom appear only to say where the data
-// comes from (NLOD 2.0: names and marks of the licensor never used to market
+// comes from (NLOD, read under version 2.0: names and marks of the licensor never used to market
 // a product).
 // -----------------------------------------------------------------------------
 
@@ -55,6 +55,25 @@ export const HEADINGS = {
     extremeWeather: 'Extreme weather',
     forecaster: 'Forecaster',
     published: 'Published',
+    nextWarning: 'Next warning',
+    upperLevel: 'upper level',
+    dangerLevel: 'Danger level',
+    image: 'image',
+    municipalities: 'Municipalities',
+    counties: 'Counties',
+    tendency:
+      'Reduced bulletin (tendency): NVE gives only the main message of this day; the full bulletin follows later.',
+    what: {
+      updates: 'updates',
+      stations: 'stations',
+      images: 'images',
+      municipalities: 'municipalities',
+      counties: 'counties',
+      problems: 'avalanche problems',
+      advice: 'pieces of advice',
+      weather: 'weather items',
+    },
+    more: (n, what, link) => `[${n} more ${what}: see ${link}]`,
     read: 'Read from NVE',
     noRating: 'No avalanche forecast for this area today (region not rated by NVE).',
     unknown: (since) =>
@@ -104,6 +123,25 @@ export const HEADINGS = {
     extremeWeather: 'Ekstremvær',
     forecaster: 'Varsler',
     published: 'Publisert',
+    nextWarning: 'Neste varsel',
+    upperLevel: 'øvre nivå',
+    dangerLevel: 'Faregrad',
+    image: 'bilde',
+    municipalities: 'Kommuner',
+    counties: 'Fylker',
+    tendency:
+      'Redusert varsel (tendens): NVE gir bare hovedbudskapet for denne dagen; det fullstendige varselet kommer senere.',
+    what: {
+      updates: 'oppdateringer',
+      stations: 'stasjoner',
+      images: 'bilder',
+      municipalities: 'kommuner',
+      counties: 'fylker',
+      problems: 'skredproblemer',
+      advice: 'råd',
+      weather: 'værelementer',
+    },
+    more: (n, what, link) => `[${n} ${what} til: se ${link}]`,
     read: 'Hentet fra NVE',
     noRating: 'Ingen snøskredvarsel for dette området i dag (regionen er ikke vurdert av NVE).',
     unknown: (since) =>
@@ -197,8 +235,10 @@ export const pick = (text, language) =>
 const both = (en, fr) => ({ en, fr });
 
 /** The attribution of the hazards watched (status, widget, scene action). */
+/** NVE names the NLOD without a version; the text read is 2.0 (said so, never as NVE's word). */
+export const LICENCE = 'NLOD (read under 2.0)';
 export function attribution(hazards) {
-  return `${hazards.map((h) => ATTRIBUTIONS[h]).join('. ')}. NLOD 2.0.`;
+  return `${hazards.map((h) => ATTRIBUTIONS[h]).join('. ')}. ${LICENCE}.`;
 }
 
 export const T = {
@@ -255,6 +295,11 @@ export const T = {
     'This version of the NVE API is no longer served: update the integration.',
     'Cette version de l’API NVE n’est plus servie : mettez l’intégration à jour.',
   ),
+  eventRefused: (status) =>
+    both(
+      `Gladys refused a scene event of this integration (HTTP ${status}): it is not sent again.`,
+      `Gladys a refusé un événement de scène de cette intégration (HTTP ${status}) : il n’est pas renvoyé.`,
+    ),
   storeUnreadable: both(
     'The data folder of the integration (/data) cannot be read: nothing is read from NVE until it can (tried again every 10 s).',
     'Le dossier de données de l’intégration (/data) est illisible : rien n’est lu chez NVE tant qu’il l’est (nouvel essai toutes les 10 s).',

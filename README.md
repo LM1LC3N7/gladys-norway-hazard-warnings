@@ -21,7 +21,8 @@ Varsler fra Jordskredvarslingen i Norge og www.varsom.no.
 Varsler fra Snøskredvarslingen i Norge og www.varsom.no.
 
 The warnings are data of NVE ([api.nve.no](https://api.nve.no/doc/)) under the
-[Norwegian Licence for Open Government Data (NLOD 2.0)](https://data.norge.no/nlod/en/2.0).
+the Norwegian Licence for Open Government Data (NLOD; NVE gives no version, the
+integration follows [NLOD 2.0](https://data.norge.no/nlod/en/2.0)).
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The code is under the Apache License 2.0 ([LICENSE](LICENSE)).

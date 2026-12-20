@@ -457,7 +457,7 @@ test('scene action: levels, names and the whole warnings with the attribution', 
   assert.match(out.text, /Advice: Advice flood 2\./);
   assert.match(
     out.text,
-    /Varsler fra Snøskredvarslingen i Norge og www\.varsom\.no\. NLOD 2\.0\.$/,
+    /Varsler fra Snøskredvarslingen i Norge og www\.varsom\.no\. NLOD \(read under 2\.0\)\.$/,
   );
   const bad = await gladys.fake.sceneAction('get_warnings', { device: 'nope' });
   assert.equal(bad.success, false);
@@ -515,7 +515,10 @@ test('the interval is kept: one full cycle per 30 min, never more', async (t) =>
   const avalanche = nve.requests.filter((r) => r.kind === 'avalanche').map((r) => r.now);
   assert.ok(avalanche.length >= 6 && avalanche.length <= 7, `${avalanche.length}`);
   const gaps = avalanche.slice(1).map((x, i) => x - avalanche[i]);
-  for (const gap of gaps) assert.ok(gap >= 30 * MINUTE - SECOND, `gap ${gap}`);
+  // The first reading (the device just added) comes up to 2 s after the list
+  // read that set the interval (1 s apart per request): the next full cycle
+  // keeps the interval of the list, never shorter than 30 min - 2 s.
+  for (const gap of gaps) assert.ok(gap >= 30 * MINUTE - 2 * SECOND, `gap ${gap}`);
 });
 
 test('a device deleted is no longer read', async (t) => {

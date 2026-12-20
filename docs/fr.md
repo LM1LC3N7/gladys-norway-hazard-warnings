@@ -52,19 +52,35 @@ n'est pas évaluée.
 ### L'avertissement en entier
 
 NVE demande qu'un avertissement soit montré avec toutes ses données. La
-fonction texte contient chaque partie donnée par NVE, dans son ordre : niveau,
-validité, texte principal, texte d'avertissement, conséquences, conseils, sens
-du niveau, causes, type de danger, altitudes exposées, mises à jour ; pour un
-bulletin d'avalanche aussi l'évaluation du danger, l'avis d'urgence, les
-problèmes d'avalanche, les conseils, la surface de la neige, les couches
-fragiles, l'activité récente, les observations et la météo de montagne ; puis
-l'heure de lecture et l'attribution. Là où Gladys limite la longueur (2000
-caractères dans une carte de widget, 1000 dans un événement de scène, 9000
-dans l'action de scène), le texte s'arrête **entre deux parties**, jamais au
-milieu d'une, et finit par « [N more parts of this warning: read it in full
-on varsom.no] » avec le lien. (Une partie plus longue que sa propre borne, de
-2000 à 20 000 caractères selon la partie, est raccourcie et finit par « … » ;
-aucune n'a été vue si longue.)
+fonction texte contient chaque partie porteuse de sens donnée par NVE, dans un
+ordre fixe : niveau, validité, texte principal, texte d'avertissement,
+conséquences, conseils, sens du niveau, causes, type de danger, zone,
+altitudes exposées (niveau bas et, quand NVE le donne, niveau haut), hausse ou
+baisse du danger, mises à jour, stations, images, communes et comtés de
+l'avertissement, heure de publication et heure du prochain avertissement ;
+pour un bulletin d'avalanche aussi « bulletin réduit (tendance) » quand NVE
+n'a publié que le message principal, l'évaluation du danger, l'avis
+d'urgence, les altitudes exposées, chaque problème d'avalanche avec son
+niveau, les conseils avec le lien de leur image, la surface de la neige, les
+couches fragiles, l'activité récente, les observations, la météo de montagne
+et le prévisionniste ; puis l'heure de lecture et l'attribution. Non
+affichés : les identifiants et coordonnées cartographiques de NVE (rien pour
+un lecteur). Un avertissement de test de NVE (`CapStatus` autre que
+« actual ») n'est jamais montré comme un avertissement.
+
+Bornes, toutes dites dans le texte : une liste plus longue que sa borne
+(50 mises à jour ou stations, 10 images ou problèmes d'avalanche, 20 conseils
+ou éléments de météo, 400 communes) finit par « [N more …: see varsom.no] » ;
+là où Gladys limite la longueur (2000 caractères dans une carte de widget,
+1000 dans un événement de scène, 9000 dans l'action de scène), le texte
+s'arrête **entre deux parties**, jamais au milieu d'une, et finit par « [N
+more parts of this warning: read it in full on varsom.no] » avec le lien. Une
+partie trop longue pour cette borne arrête le texte avant elle : un texte
+principal de plus de 1700 caractères environ ne laisse que le titre et la
+validité dans une carte ou un événement, puis le lien (les textes principaux
+réels font 100 à 300 caractères). Une partie plus longue que sa propre borne,
+de 2000 à 20 000 caractères selon la partie, est raccourcie et finit par
+« … » ; aucune n'a été vue si longue.
 
 Les textes sont ceux de NVE, en anglais ou en norvégien (réglage « Langue ») :
 NVE n'écrit pas en français. Certaines parties des bulletins d'avalanche ne
@@ -93,10 +109,18 @@ sinon il ne relit pas NVE (l'intervalle est respecté).
   4 rouge / fort, 5 très fort pour les avalanches). Il se déclenche une fois
   par période d'avertissement quand le niveau en cours atteint le niveau
   choisi ; une hausse vers un niveau plus haut dans la même période déclenche
-  les niveaux plus hauts. Il se déclenche aussi pour un avertissement déjà en
-  cours quand l'appareil est ajouté. Variables : risque, niveau, nom du niveau,
-  commune, titre, texte (1000 caractères, parties entières, puis le lien),
-  validité, lien.
+  les niveaux plus hauts. NVE publie un avertissement par jour (07:00 à 06:59
+  pour les crues et glissements, 00:00 à 23:59 pour les avalanches) : une
+  vigilance orange sur 3 jours déclenche chacun des 3 jours. Il se déclenche
+  aussi pour un avertissement déjà en cours quand l'appareil est ajouté.
+  Variables : risque, niveau, nom du niveau, commune, titre, texte
+  (1000 caractères, parties entières, puis le lien), validité, lien.
+- Un événement n'est marqué envoyé qu'une fois accepté par Gladys ; si Gladys
+  est injoignable, il est retenté (une minute d'écart au moins) jusqu'à la fin
+  de sa période, redémarrage compris. Un événement refusé par Gladys (400, 404) n'est pas renvoyé et le statut le dit.
+- Des risques ajoutés dans la configuration après la création d'un appareil
+  ne lui ajoutent pas de fonctions : supprimez l'appareil et ajoutez-le de
+  nouveau depuis la Découverte.
 - Action **Vigilances** : les niveaux et leurs noms pour une commune et les
   avertissements en cours, d'après la dernière lecture (sans requête), pour un
   message.
@@ -112,15 +136,24 @@ autres sont signalées).
 - Une lecture par intervalle : par commune une requête pour les crues et une
   pour les glissements, et une requête pour les bulletins d'avalanche de toutes
   les régions ; une requête à la fois, à une seconde d'écart. La liste des
-  communes est lue une fois par jour.
-- Un 429 (trop de requêtes) ou un 5xx met toutes les requêtes en pause : au
-  moins le `Retry-After` de NVE et 1 minute doublée à chaque nouvel échec,
-  jusqu'à 6 heures. La pause et l'heure de la dernière lecture sont gardées dans
+  communes est lue une fois par jour. Un appareil ajouté, une configuration
+  enregistrée ou une reconnexion ne lit que ce qui n'a jamais été lu (nouvelle
+  commune, nouveau risque ou nouvelle langue) ; une lecture en échec attend
+  l'intervalle suivant, quoi qu'il arrive entre-temps. Les bulletins
+  d'avalanche de toutes les régions sont gardés en mémoire : une commune
+  ajoutée ensuite n'exige pas de nouvelle requête (après un redémarrage, son
+  niveau d'avalanche vient avec la lecture suivante).
+- Un 429 (trop de requêtes) ou un 5xx met toutes les requêtes en pause : le
+  `Retry-After` de NVE (sur un 503 aussi), sinon 1 minute doublée à chaque
+  nouvel échec (un redémarrage continue de doubler), jusqu'à 6 heures. La pause et l'heure de la dernière lecture sont gardées dans
   `/data` : un redémarrage ne relit pas plus tôt.
 - Une réponse qui n'est pas celle attendue (une page d'erreur, un JSON cassé,
   une commune que NVE ne nomme pas) est une erreur, jamais « aucun
   avertissement » : le dernier bon niveau reste jusqu'à être trop ancien, puis
-  il devient inconnu (0).
+  il devient inconnu (0). Chaque erreur d'une lecture est dite dans le statut.
+  Quand plusieurs avertissements sont en cours, le niveau est le plus haut ;
+  un niveau illisible ne rend jamais le niveau vert (inconnu, sauf si un autre
+  avertissement en cours est à 2 ou plus).
 - NVE garde les anciennes versions de son API au moins 6 mois : une version
   retirée est signalée dans le statut (« mettez l'intégration à jour »).
 
@@ -131,6 +164,9 @@ Varsler fra Jordskredvarslingen i Norge og www.varsom.no.
 Varsler fra Snøskredvarslingen i Norge og www.varsom.no.
 
 Données de NVE ([api.nve.no](https://api.nve.no/doc/)) sous la
-[licence norvégienne pour les données publiques ouvertes (NLOD 2.0)](https://data.norge.no/nlod/en/2.0),
-fournies « telles quelles » par NVE. L'intégration assemble les parties de
-chaque avertissement sous ses propres intitulés, sans changer leur texte.
+la licence norvégienne pour les données publiques ouvertes (NLOD) : NVE la
+nomme sans version, l'intégration suit la [NLOD 2.0](https://data.norge.no/nlod/en/2.0),
+texte en vigueur. Fournies « telles quelles » par NVE. L'intégration assemble
+les parties de chaque avertissement sous ses propres intitulés, sans changer
+leur texte (elle n'ajoute qu'un point entre deux champs de NVE qui n'en ont
+pas).

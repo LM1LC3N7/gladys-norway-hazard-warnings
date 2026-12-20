@@ -1,6 +1,6 @@
 // Generates cover.png (800x534) for gladys-norway-hazard-warnings: plain Node,
 // no dependency. Snowy mountains, a river in flood and a warning triangle
-// under a northern sky. No logo: NLOD 2.0 gives no right on NVE's marks.
+// under a northern sky. No logo: the NLOD gives no right on NVE's marks.
 // Usage: node scripts/cover.mjs cover.png
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';

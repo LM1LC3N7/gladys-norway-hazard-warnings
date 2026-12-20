@@ -1,14 +1,20 @@
 // -----------------------------------------------------------------------------
 // NVE answers -> warnings, and warnings -> what is in force now. Pure.
 //
-// A warning keeps EVERY part NVE gives, in a fixed order and unchanged (the
-// services ask that a warning be presented whole, without filtering): title
-// and level, validity, main text, warning text, consequences, advice, what
-// the level means, causes, danger type, exposed heights, updates
-// ("microblog"), stations, images; for an avalanche warning its danger
-// assessment, emergency warning, problems, advice, snow surface, weak
-// layers, activity, observations, mountain weather. `parts` is that list of
-// whole parts: a bounded text only ever stops between two parts, and says so.
+// A warning keeps every part NVE gives that carries information, in a fixed
+// order and with NVE's text unchanged (the services ask that a warning be
+// presented whole, without filtering): title and level, validity, main text,
+// warning text, consequences, advice, what the level means, causes, danger
+// type, exposed heights (lower and upper level), updates ("microblog"),
+// stations, images, municipalities and counties, publication time and next
+// warning; for an avalanche warning also "reduced bulletin (tendency)", its
+// danger assessment, emergency warning, exposed heights, problems (each with
+// its level), advice (with its image), snow surface, weak layers, activity,
+// observations, mountain weather. Left out: ids and map coordinates (RegId,
+// UtmEast...), never text for a reader. A list longer than its bound says how
+// many items are left and gives the link. `parts` is that list of whole
+// parts: a bounded text only ever stops between two parts, and says so.
+// A warning whose CapStatus is given and is not "actual" (a test) is skipped.
 //
 // Level 0 is NVE's "not assessed" (a day not yet published, an avalanche
 // region of type B): never "no danger". An unreadable level is null.
@@ -68,23 +74,75 @@ const nameOfMunicipality = (item, id) =>
 
 const line = (label, text) => (text ? `${label}: ${text}` : '');
 
+/** Joins sentences of NVE with ". ", never doubling the period one already ends with. */
+export function sentences(fields) {
+  let out = '';
+  for (const field of fields.filter(Boolean)) {
+    if (!out) out = field;
+    else out += /[.!?…:]$/.test(out) ? ` ${field}` : `. ${field}`;
+  }
+  return out;
+}
+
+/** The first `max` items of a list, and a note part when some are left (never dropped silently). */
+function bounded(items, max, h, what, link) {
+  const all = list(items);
+  return {
+    shown: all.slice(0, max),
+    note: all.length > max ? h.more(all.length - max, what, link) : '',
+  };
+}
+
+const namesList = (items, max, h, what, label, link) => {
+  const { shown, note } = bounded(items, max, h, what, link);
+  const names = namesOf(shown);
+  return [names.length ? line(label, names.join(', ')) : '', note];
+};
+
+/** Published and next warning (NVE's own times). */
+function timesPart(item, h) {
+  const published = parseNveTime(item?.PublishTime);
+  const next = parseNveTime(item?.NextWarningTime);
+  return sentences([
+    published === null ? '' : `${h.published}: ${formatOslo(published)}`,
+    next === null ? '' : `${h.nextWarning}: ${formatOslo(next)}`,
+  ]);
+}
+
+/** Not a live warning: CapStatus given and other than "actual" (a test, an exercise). */
+const notActual = (item) =>
+  typeof item?.CapStatus === 'string' &&
+  item.CapStatus.trim() !== '' &&
+  item.CapStatus.trim().toLowerCase() !== 'actual';
+
 function validity(h, validFrom, validTo) {
   return `${h.valid}: ${formatOslo(validFrom)} – ${formatOslo(validTo)} (${h.norwayTime})`;
 }
 
-/** Exposed heights of a flood or landslide warning (type 0: not given). */
+/**
+ * Exposed heights of a flood or landslide warning: type 1 above, 2 below the
+ * value (the lower level), type 0 not given; `ExposedHeightValue2` is the
+ * upper level (NVE v1.0.5), always said when given: "above 300 m" alone
+ * would be wider than NVE's warning.
+ */
 function floodHeights(item, h) {
   const type = item?.ExposedHeightType;
   const value = item?.ExposedHeightValue;
+  const upper = item?.ExposedHeightValue2;
   if (!Number.isFinite(value) || value < 0) return '';
-  if (type === 1) return line(h.exposedHeights, `${h.above} ${value} m`);
-  if (type === 2) return line(h.exposedHeights, `${h.below} ${value} m`);
-  return '';
+  const word = type === 1 ? h.above : type === 2 ? h.below : '';
+  if (!word) return '';
+  const top = Number.isFinite(upper) && upper >= 0 && upper !== value ? upper : null;
+  return line(
+    h.exposedHeights,
+    top === null ? `${word} ${value} m` : `${word} ${value} m, ${h.upperLevel} ${top} m`,
+  );
 }
 
 /** The parts of a flood or landslide warning, in a fixed order, each one whole. */
 function floodParts(item, hazard, level, validFrom, validTo, h, language) {
   const parts = [];
+  const link = linkOf(hazard, language);
   const main = cleanText(item?.MainText);
   parts.push(`${h.hazard[hazard]} – ${levelName(hazard, level, language)}`);
   parts.push(validity(h, validFrom, validTo));
@@ -114,23 +172,37 @@ function floodParts(item, hazard, level, validFrom, validTo, h, language) {
   if (up !== null) parts.push(line(h.increase, formatOslo(up)));
   if (down !== null) parts.push(line(h.decrease, formatOslo(down)));
   // The updates, in the order NVE gives them.
-  for (const post of list(item?.MicroBlogPostList).slice(0, 50)) {
+  const posts = bounded(item?.MicroBlogPostList, 50, h, h.what.updates, link);
+  for (const post of posts.shown) {
     const text = cleanText(post?.Text, 4000);
     if (!text) continue;
     const at = parseNveTime(post?.DateTime);
     parts.push(`${h.update}${at === null ? '' : ` ${formatOslo(at)}`}: ${text}`);
   }
-  const stations = list(item?.StationList)
-    .slice(0, 50)
-    .map((s) => cleanText(s?.Name ?? s?.Id, 100))
+  parts.push(posts.note);
+  const stationList = bounded(item?.StationList, 50, h, h.what.stations, link);
+  const stations = stationList.shown
+    .map((s) => cleanText(typeof s === 'string' ? s : (s?.Name ?? s?.Id), 100))
     .filter(Boolean);
   if (stations.length) parts.push(line(h.stations, stations.join(', ')));
-  const images = list(item?.ImageUrlList)
-    .slice(0, 10)
+  parts.push(stationList.note);
+  const imageList = bounded(item?.ImageUrlList, 10, h, h.what.images, link);
+  const images = imageList.shown
     .map((u) => cleanText(typeof u === 'string' ? u : (u?.Url ?? u?.ImageUrl), 500))
     .filter((u) => /^https?:\/\//.test(u));
   if (images.length) parts.push(line(h.images, images.join(' ')));
+  parts.push(imageList.note);
+  parts.push(...placesParts(item, h, link));
+  parts.push(timesPart(item, h));
   return parts.filter(Boolean);
+}
+
+/** The municipalities and counties a warning names (NVE's list, bounded and said). */
+function placesParts(item, h, link) {
+  return [
+    ...namesList(item?.MunicipalityList, 400, h, h.what.municipalities, h.municipalities, link),
+    ...namesList(item?.CountyList, 30, h, h.what.counties, h.counties, link),
+  ];
 }
 
 /**
@@ -149,6 +221,8 @@ export function parseMunicipalityWarnings(json, { hazard, municipality, language
     if (!item || typeof item !== 'object') continue;
     if (!municipalitiesOf(item).includes(municipality)) continue;
     named = true;
+    // A test or exercise of NVE is never shown as a live warning.
+    if (notActual(item)) continue;
     name ||= nameOfMunicipality(item, municipality);
     const validFrom = parseNveTime(item.ValidFrom);
     const validTo = parseNveTime(item.ValidTo);
@@ -179,7 +253,11 @@ export function expositions(value) {
   return DIRECTIONS.filter((_, i) => value[i] === '1').join(', ');
 }
 
-/** The exposed heights of an avalanche problem (fill 0: not given). */
+/**
+ * The exposed heights of an avalanche problem or bulletin (fill 0: not given;
+ * NVE: 1 "white at the bottom", 2 "black at the bottom", 3 "white in the
+ * middle", 4 "black in the middle"; black is the exposed part).
+ */
 function avalancheHeights(p, h) {
   const a = p?.ExposedHeight1;
   const b = p?.ExposedHeight2;
@@ -203,6 +281,7 @@ function avalancheHeights(p, h) {
 function problemPart(p, index, h) {
   const fields = [
     cleanText(p?.AvalancheProblemTypeName, 200) || cleanText(p?.AvalancheExtName, 200),
+    line(h.dangerLevel, cleanText(p?.DangerLevelName, 60)),
     line(h.cause, cleanText(p?.AvalCauseName, 200)),
     line(h.avalancheType, cleanText(p?.AvalancheTypeName, 200)),
     line(h.trigger, cleanText(p?.AvalTriggerSensitivityName ?? p?.AvalTriggerSimpleName, 200)),
@@ -212,50 +291,66 @@ function problemPart(p, index, h) {
     line(h.exposedHeights, avalancheHeights(p, h)),
     line(h.aspects, expositions(p?.ValidExpositions)),
     cleanText(p?.TriggerSenitivityPropagationDestuctiveSizeText, 2000),
-  ].filter(Boolean);
-  return `${h.problem} ${index + 1}: ${fields.join('. ').replace(/\.\./g, '.')}`;
+  ];
+  return `${h.problem} ${index + 1}: ${sentences(fields)}`;
 }
 
-function weatherPart(w, h) {
+function weatherPart(w, h, link) {
   if (!w || typeof w !== 'object') return '';
   const bits = [];
   const cloud = cleanText(w.CloudCoverName, 100);
   if (cloud) bits.push(cloud);
-  for (const t of list(w.MeasurementTexts).slice(0, 20)) {
+  const texts = bounded(w.MeasurementTexts, 20, h, h.what.weather, link);
+  for (const t of texts.shown) {
     const text = cleanText(t?.Text, 500);
     if (text) bits.push(text);
   }
-  for (const type of list(w.MeasurementTypes).slice(0, 20)) {
-    const values = list(type?.MeasurementSubTypes)
-      .slice(0, 20)
+  bits.push(texts.note);
+  const types = bounded(w.MeasurementTypes, 20, h, h.what.weather, link);
+  for (const type of types.shown) {
+    const subs = bounded(type?.MeasurementSubTypes, 20, h, h.what.weather, link);
+    const values = subs.shown
       .filter((s) => s?.Value !== null && s?.Value !== undefined && String(s.Value).trim())
       .map((s) => `${cleanText(s?.Name, 60)} ${cleanText(String(s.Value), 60)}`);
     if (values.length) bits.push(`${cleanText(type?.Name, 60)}: ${values.join(', ')}`);
+    bits.push(subs.note);
   }
+  bits.push(types.note);
   const comment = cleanText(w.Comment, 2000);
   if (comment) bits.push(comment);
-  return bits.length ? `${h.mountainWeather}: ${bits.join('. ').replace(/\.\./g, '.')}` : '';
+  const text = sentences(bits);
+  return text ? `${h.mountainWeather}: ${text}` : '';
 }
 
 function avalancheParts(item, level, validFrom, validTo, h, language) {
   const region = cleanText(item?.RegionName, 100);
+  const link = linkOf('avalanche', language);
   const parts = [
     `${h.hazard.avalanche} – ${cleanText(item?.DangerLevelName, 60) || levelName('avalanche', level, language)} – ${region}`,
     validity(h, validFrom, validTo),
   ];
+  // NVE: a reduced bulletin, the main message only (a day ahead, mostly).
+  if (item?.IsTendency === true) parts.push(h.tendency);
   const main = cleanText(item?.MainText);
   if (main) parts.push(main);
   const assessment = cleanText(item?.AvalancheDanger);
   if (assessment) parts.push(line(h.assessment, assessment));
   const emergency = cleanText(item?.EmergencyWarning, 2000);
   if (emergency) parts.push(line(h.emergency, emergency));
-  for (const [i, p] of list(item?.AvalancheProblems).slice(0, 10).entries()) {
+  parts.push(line(h.exposedHeights, avalancheHeights(item, h)));
+  const problems = bounded(item?.AvalancheProblems, 10, h, h.what.problems, link);
+  for (const [i, p] of problems.shown.entries()) {
     parts.push(problemPart(p, i, h));
   }
-  for (const a of list(item?.AvalancheAdvices).slice(0, 20)) {
+  parts.push(problems.note);
+  const advices = bounded(item?.AvalancheAdvices, 20, h, h.what.advice, link);
+  for (const a of advices.shown) {
     const text = cleanText(a?.Text, 2000);
-    if (text) parts.push(line(h.advice, text));
+    const image = cleanText(a?.ImageUrl, 500);
+    const picture = /^https?:\/\//.test(image) ? `(${h.image}: ${image})` : '';
+    if (text) parts.push(line(h.advice, picture ? `${text} ${picture}` : text));
   }
+  parts.push(advices.note);
   for (const [label, key] of [
     [h.snowSurface, 'SnowSurface'],
     [h.weakLayers, 'CurrentWeaklayers'],
@@ -265,7 +360,7 @@ function avalancheParts(item, level, validFrom, validTo, h, language) {
     const text = cleanText(item?.[key]);
     if (text) parts.push(`${label}: ${text}`);
   }
-  const weather = weatherPart(item?.MountainWeather, h);
+  const weather = weatherPart(item?.MountainWeather, h, link);
   if (weather) parts.push(weather);
   const extreme = cleanText(item?.ExtremWeatherName, 200);
   if (extreme) parts.push(line(h.extremeWeather, extreme));
@@ -275,17 +370,20 @@ function avalancheParts(item, level, validFrom, validTo, h, language) {
   if (down !== null) parts.push(line(h.decrease, formatOslo(down)));
   const author = cleanText(item?.Author, 100);
   if (author) parts.push(line(h.forecaster, author));
+  parts.push(...placesParts(item, h, link));
+  parts.push(timesPart(item, h));
   return parts.filter(Boolean);
 }
 
 /**
  * The avalanche summary of every region -> the warnings of the regions that
- * list one of `municipalities`, in the order NVE gives them. Throws
- * NveError `bad_response` when it is not the expected list.
+ * list one of `municipalities` (every municipality when not given: the
+ * reading then serves any municipality added later), in the order NVE gives
+ * them. Throws NveError `bad_response` when it is not the expected list.
  */
 export function parseAvalancheSummary(json, { municipalities, language }) {
   if (!Array.isArray(json)) throw new NveError('bad_response', 'not a list of regions');
-  const wanted = new Set(municipalities);
+  const wanted = municipalities ? new Set(municipalities) : undefined;
   const h = HEADINGS[language];
   const warnings = [];
   let regions = 0;
@@ -295,8 +393,8 @@ export function parseAvalancheSummary(json, { municipalities, language }) {
     }
     regions += 1;
     for (const item of region.AvalancheWarningList.slice(0, 10)) {
-      const ids = municipalitiesOf(item).filter((id) => wanted.has(id));
-      if (ids.length === 0) continue;
+      const ids = municipalitiesOf(item).filter((id) => !wanted || wanted.has(id));
+      if (ids.length === 0 || notActual(item)) continue;
       const validFrom = parseNveTime(item.ValidFrom);
       const validTo = parseNveTime(item.ValidTo);
       if (validFrom === null || validTo === null || validTo < validFrom) continue;
@@ -394,12 +492,19 @@ export function evaluate(warnings, t, hazard) {
   return { level: levelOf(today, hazard), tomorrow: levelOf(next, hazard), today, next };
 }
 
+/**
+ * The highest level in force (flood and landslide too: two warnings in force
+ * give the higher one). An unreadable level hides nothing: the highest
+ * readable one stands when it is a warning (2 or more), otherwise the level
+ * is unknown (null), never green over a warning that could not be read.
+ */
 function levelOf(warnings, hazard) {
   if (warnings.length === 0) return null;
-  if (warnings.some((w) => w.level === null)) return null;
-  if (hazard !== 'avalanche') return warnings[0].level;
-  // The highest region; unrated ones (0) never raise it.
-  return Math.max(0, ...warnings.map((w) => w.level));
+  const readable = warnings.map((w) => w.level).filter((l) => l !== null);
+  const top = readable.length ? Math.max(...readable) : null;
+  if (readable.length < warnings.length) return top !== null && top >= 2 ? top : null;
+  // Avalanche: unrated regions (0) never raise it.
+  return hazard === 'avalanche' ? Math.max(0, top) : top;
 }
 
 /**

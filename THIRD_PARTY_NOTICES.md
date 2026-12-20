@@ -2,7 +2,7 @@
 
 This integration is licensed under the Apache License 2.0 (see `LICENSE`).
 
-## The data: NVE, under the NLOD 2.0
+## The data: NVE, under the NLOD
 
 The warnings come from the open API of NVE (Norges vassdrags- og
 energidirektorat, the Norwegian Water Resources and Energy Directorate),
@@ -13,8 +13,10 @@ energidirektorat, the Norwegian Water Resources and Energy Directorate),
 - avalanche warnings: `https://api01.nve.no/hydrology/forecast/avalanche/v6.3.2`.
 
 The data of api.nve.no is licensed under the **Norwegian Licence for Open
-Government Data (NLOD 2.0)**, <https://data.norge.no/nlod/en/2.0>, compatible
-with CC BY 3.0 Norway. NVE gives it "as is": it may hold errors and omissions,
+Government Data (NLOD)**: NVE names it without a version and, in its own
+words, as compatible with CC BY 3.0 Norway (the wording of NLOD 1.0); this
+integration reads it under NLOD 2.0, the current text,
+<https://data.norge.no/nlod/en/2.0>. NVE gives it "as is": it may hold errors and omissions,
 and NVE gives no guarantee of its timeliness.
 
 The attribution each service asks for, word for word:
@@ -32,7 +34,7 @@ between two parts and says that the rest is on varsom.no.
 
 NVE, Varsom and the names of the warning services are names of NVE. This
 integration is unofficial, not affiliated with nor endorsed by NVE; the names
-are used only to say where the data comes from (NLOD 2.0: never to market a
+are used only to say where the data comes from (NLOD: never to market a
 product). No logo of NVE or Varsom is used.
 
 ## Code

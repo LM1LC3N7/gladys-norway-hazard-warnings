@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // What goes to Gladys, within its limit of 300 states per minute: push()
 // keeps the current value of a feature (the last one wins); unchanged values
-// are skipped by publishChangedStates and sent again every 30 minutes.
+// are skipped by publishChangedStates and sent again every 60 minutes.
 // Everything left over (budget spent, Gladys unreachable) waits for the next
 // flush, every second.
 // -----------------------------------------------------------------------------

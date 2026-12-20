@@ -48,17 +48,32 @@ elsewhere the level is 0 and the text says the region is not rated.
 ### The whole warning
 
 NVE asks that a warning be shown with all its data. The text feature holds
-every part NVE gives, in its order: level, validity, main text, warning text,
-consequences, advice, what the level means, causes, danger type, exposed
-heights, updates; for an avalanche bulletin also the danger assessment,
-emergency warning, avalanche problems, advice, snow surface, weak layers,
-recent activity, observations and mountain weather; then the time it was read
-and the attribution. Where Gladys limits the length (2000 characters in a
-widget card, 1000 in a scene event, 9000 in the scene action), the text
-stops **between two parts**, never inside one, and ends with
-"[N more parts of this warning: read it in full on varsom.no]" and the link.
-(One part longer than its own bound, from 2000 to 20,000 characters depending
-on the part, is shortened and ends with "…"; none was seen that long.)
+every part NVE gives that carries information, in a fixed order: level,
+validity, main text, warning text, consequences, advice, what the level
+means, causes, danger type, area, exposed heights (lower and, when NVE gives
+it, upper level), when the danger rises or falls, updates, stations, images,
+the municipalities and counties of the warning, its publication time and the
+time of the next warning; for an avalanche bulletin also "reduced bulletin
+(tendency)" when NVE published only its main message, the danger assessment,
+emergency warning, exposed heights, each avalanche problem with its own
+level, the advice with its image link, snow surface, weak layers, recent
+activity, observations, mountain weather and forecaster; then the time it was
+read and the attribution. Not shown: ids and map coordinates of NVE (they
+carry nothing for a reader). A test warning of NVE (`CapStatus` other than
+"actual") is never shown as a warning.
+
+Bounds, all said in the text: a list longer than its bound (50 updates or
+stations, 10 images or avalanche problems, 20 pieces of advice or weather
+items, 400 municipalities) ends with "[N more …: see varsom.no]"; where Gladys
+limits the length (2000 characters in a widget card, 1000 in a scene event,
+9000 in the scene action), the text stops **between two parts**, never inside
+one, and ends with "[N more parts of this warning: read it in full on
+varsom.no]" and the link. A part too long for that bound stops the text
+before it: a main text over about 1700 characters leaves only the title and
+the validity in a widget card or a scene event, then the link (real main
+texts are 100 to 300 characters). One part longer than its own bound, from
+2000 to 20,000 characters depending on the part, is shortened and ends with
+"…"; none was seen that long.
 
 The texts are NVE's, in English or in Norwegian (setting "Language"). NVE
 writes some parts of the avalanche bulletins in Norwegian only.
@@ -85,10 +100,18 @@ read NVE again (the interval is kept).
   (empty: any) and the level (2 yellow / moderate, 3 orange / considerable,
   4 red / high, 5 very high for avalanches). It fires once per warning period
   when the level in force reaches the chosen level; a rise to a higher level
-  in the same period fires the higher levels. It fires for a warning already
-  in force when the device is added. Variables: hazard, level, level name,
-  municipality, title, text (1000 characters, whole parts, then the link),
-  validity, link.
+  in the same period fires the higher levels. NVE publishes one warning per
+  day (07:00 to 06:59 for floods and landslides, 00:00 to 23:59 for
+  avalanches): an orange warning over 3 days fires on each of the 3 days. It
+  fires for a warning already in force when the device is added. Variables:
+  hazard, level, level name, municipality, title, text (1000 characters, whole
+  parts, then the link), validity, link.
+- An event is marked sent only once Gladys took it; when Gladys cannot be
+  reached it is tried again (a minute apart at least) until the end of its
+  warning period, a restart included. One that Gladys refuses (400, 404) is
+  not sent again, and the status says so.
+- Hazards added in the configuration after a device was created do not add
+  features to it: delete the device and add it again from Discovery.
 - Action **Hazard warnings**: the levels and names of a municipality and the
   warnings in force, from the last reading (no request), for a message.
 
@@ -102,15 +125,23 @@ in force with its text (Gladys shows at most 8 cards: the others are said).
 - One reading per interval: per municipality one request for floods and one
   for landslides, and one request for the avalanche bulletins of all regions;
   one request at a time, a second apart. The list of municipalities is read
-  once a day.
-- A 429 (too many requests) or a 5xx pauses all requests: at least the
-  `Retry-After` of NVE and 1 minute doubled at each new failure, up to
-  6 hours. The pause and
+  once a day. A device added, a configuration saved or a reconnection reads
+  only what was never read (a new municipality, hazard or language); a reading
+  that failed waits for the next interval, whatever happens meanwhile. The
+  avalanche bulletins of every region are kept in memory, so a municipality
+  added later needs no new request (after a restart, its avalanche level
+  comes with the next reading).
+- A 429 (too many requests) or a 5xx pauses all requests: the `Retry-After`
+  of NVE (on a 503 too), or 1 minute doubled at each new failure (a restart
+  goes on doubling), up to 6 hours. The pause and
   the time of the last reading are kept in `/data`, so a restart does not read
   sooner.
 - An answer that is not the expected one (an error page, broken JSON, a
   municipality NVE does not name) is an error, never "no warning": the last
-  good level stays until it is too old, then it is unknown (0).
+  good level stays until it is too old, then it is unknown (0). Each error of
+  a reading is said in the status. When several warnings are in force, the
+  level is the highest; a level NVE gives that cannot be read never makes the
+  level green (unknown, unless another warning in force is 2 or more).
 - NVE keeps old versions of its API at least 6 months: a version withdrawn is
   said in the status ("update the integration").
 
@@ -121,6 +152,8 @@ Varsler fra Jordskredvarslingen i Norge og www.varsom.no.
 Varsler fra Snøskredvarslingen i Norge og www.varsom.no.
 
 Data of NVE ([api.nve.no](https://api.nve.no/doc/)) under the
-[Norwegian Licence for Open Government Data (NLOD 2.0)](https://data.norge.no/nlod/en/2.0),
-given "as is" by NVE. The integration puts the parts of each warning together
-under its own headings, without changing their text.
+the Norwegian Licence for Open Government Data (NLOD): NVE names it without a
+version, the integration follows [NLOD 2.0](https://data.norge.no/nlod/en/2.0),
+the current text. Given "as is" by NVE. The integration puts the parts of each
+warning together under its own headings, without changing their text (it adds
+only a period between two fields of NVE that do not end with one).

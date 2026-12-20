@@ -12,7 +12,7 @@ import { LIMITS, TIMINGS } from './constants.js';
 /**
  * A failed call. `kind`:
  * - `rate_limited`: 429, `retryAfter` in ms when given;
- * - `unavailable`: 5xx;
+ * - `unavailable`: 5xx, `retryAfter` in ms when given;
  * - `http`: any other status but 200 (`status`);
  * - `network`, `timeout`, `aborted`: no answer, or cut;
  * - `size`: the answer is larger than its bound;
@@ -180,7 +180,11 @@ export function statusError({ status, headers = {} }, now) {
     });
   }
   if (status >= 500 && status <= 599) {
-    return new NveError('unavailable', 'the NVE API is unavailable', { status });
+    // A 503 of maintenance (IIS) gives its Retry-After too: kept (bounded to 6 h by the pause).
+    return new NveError('unavailable', 'the NVE API is unavailable', {
+      status,
+      retryAfter: parseRetryAfter(headers['retry-after'], now),
+    });
   }
   return new NveError('http', 'unexpected answer', { status });
 }

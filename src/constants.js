@@ -3,7 +3,7 @@
 //
 // The data: the open API of NVE (Norwegian Water Resources and Energy
 // Directorate), https://api.nve.no/doc/, licensed under the Norwegian Licence
-// for Open Government Data (NLOD 2.0). Three warning services, read without a
+// for Open Government Data (NLOD; NVE gives no version, read under 2.0). Three warning services, read without a
 // key nor an account:
 //   flood       /hydrology/forecast/flood/v1.0.10       per municipality
 //   landslide   /hydrology/forecast/landslide/v1.0.10   per municipality
@@ -111,6 +111,8 @@ export const TIMINGS = {
   flushInterval: 1 * SECOND,
   /** The test button reads the network at most this often. */
   testGap: 30 * SECOND,
+  /** A scene event that failed (network, 5xx, 429) is tried again after this long at least. */
+  eventRetry: 1 * MINUTE,
   /** A level is unknown when its last good read is older than this, at least. */
   staleMin: 2 * HOUR,
 };

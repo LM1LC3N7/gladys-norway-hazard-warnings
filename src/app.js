@@ -9,10 +9,13 @@
 //     06:59 today, to the day after tomorrow);
 //   - once for all: the avalanche warnings of every region, kept for the
 //     regions that list a watched municipality.
-// One request at a time, 1 s apart; a 429 or a 5xx pauses every request
-// (Retry-After, else 1 min doubled up to 6 h), kept in /data; a restart
-// never reads sooner than the interval (time of the attempt in /data,
-// saved before the first request).
+// One request at a time, 1 s apart (across cycles too); a 429 or a 5xx
+// pauses every request (Retry-After, else 1 min doubled up to 6 h), kept in
+// /data; a restart never reads sooner than the interval (time of the attempt
+// in /data, saved before the first request). Each reading key keeps the time
+// of its last attempt (/data): a device added or updated, a reconnection or
+// a saved configuration reads a key only when it has never been tried in
+// that language, or not for an interval; a key in error waits its turn.
 //
 // What is in force is decided on the clock of NVE (its `Date` header, moved
 // on by the monotonic clock), at each cycle and at each change of day of a
@@ -78,6 +81,8 @@ const join = (...messages) => {
 
 /** The memory written to /data: under 1 MB always (the cache goes first). */
 const SAVE_BUDGET = 900 * 1024;
+/** A scene event is tried this many times at most (and never after its period). */
+const EVENT_TRIES = 50;
 
 export class HazardApp {
   constructor({
@@ -120,6 +125,14 @@ export class HazardApp {
     this.anchor = undefined;
     /** Reading key -> monotonic time of its last good read. */
     this.okMono = new Map();
+    /** Reading key -> { mono, lang } of its last attempt (good or not). */
+    this.attemptMono = new Map();
+    /** The monotonic time the last request ended: the next waits 1 s after it. */
+    this.lastRequestMono = undefined;
+    /** Scene event key -> monotonic time before which it is not tried again. */
+    this.outboxNext = new Map();
+    /** The last scene event Gladys refused for good: { status } | undefined. */
+    this.eventRefused = undefined;
     /** The resolved places of the configuration: [{ entry, place?, error?, matches? }]. */
     this.places = [];
     /** Device id -> { name, municipality, results } (the last evaluation). */
@@ -270,7 +283,7 @@ export class HazardApp {
     await this.publishDevices();
     await this.evaluateAll();
     await this.publishStatus();
-    if (this.missingKeys().length > 0) this.tick({ only: 'missing' });
+    if (this.missingKeys(this.monotonic()).length > 0) this.tick({ only: 'missing' });
     else this.schedule();
   }
 
@@ -314,8 +327,11 @@ export class HazardApp {
     const mono = this.monotonic();
     this.memory = normalizeMemory(raw, now);
     this.loaded = true;
-    if (this.memory.pause) {
+    if (this.memory.pause && this.memory.pause.until > now) {
       this.pause = { due: mono + Math.min(this.memory.pause.until - now, TIMINGS.pauseMax) };
+    }
+    for (const [key, attempt] of Object.entries(this.memory.attempts)) {
+      this.attemptMono.set(key, { mono: mono - (now - attempt.at), lang: attempt.lang });
     }
     // Wall times of /data brought onto the monotonic clock.
     if (this.memory.lastAttemptAt !== null) {
@@ -326,15 +342,37 @@ export class HazardApp {
     }
   }
 
-  /** The memory to write: under 1 MB, the cache of warnings dropped first. */
+  /**
+   * The memory to write: under 1 MB, the cache of warnings dropped first.
+   * The avalanche reading of every region stays in memory; /data keeps the
+   * regions of the watched municipalities only.
+   */
   memoryToSave() {
-    const text = JSON.stringify(this.memory);
-    if (text.length <= SAVE_BUDGET) return this.memory;
+    let memory = this.memory;
+    const avalanche = memory.readings.avalanche;
+    if (avalanche?.complete) {
+      const watched = this.watched().map((w) => w.municipality);
+      const keep = new Set(watched);
+      const warnings = [];
+      for (const w of avalanche.warnings) {
+        const municipalities = w.municipalities.filter((m) => keep.has(m));
+        if (municipalities.length) warnings.push({ ...w, municipalities });
+      }
+      memory = {
+        ...memory,
+        readings: {
+          ...memory.readings,
+          avalanche: { ...avalanche, complete: false, municipalities: watched, warnings },
+        },
+      };
+    }
+    const text = JSON.stringify(memory);
+    if (text.length <= SAVE_BUDGET) return memory;
     if (!this.saveWarned) {
       this.saveWarned = true;
       this.logger.warn('The cache of warnings is too large for /data: kept in memory only');
     }
-    return { ...this.memory, readings: {} };
+    return { ...memory, readings: {} };
   }
 
   async save() {
@@ -412,7 +450,7 @@ export class HazardApp {
     if (!municipalityOf(device?.external_id) || this.closed || !this.loaded) return;
     await this.evaluateAll();
     await this.publishStatus();
-    if (this.missingKeys().length > 0) this.tick({ only: 'missing' });
+    if (this.missingKeys(this.monotonic()).length > 0) this.tick({ only: 'missing' });
   }
 
   async deviceDeleted(device) {
@@ -473,7 +511,7 @@ export class HazardApp {
         this.running = undefined;
         if (this.again && !this.closed) {
           this.again = false;
-          if (this.missingKeys().length > 0) {
+          if (this.missingKeys(this.monotonic()).length > 0) {
             this.tick({ only: 'missing' });
             return;
           }
@@ -491,14 +529,23 @@ export class HazardApp {
     }
   }
 
-  gap() {
+  gap(ms = TIMINGS.requestGap) {
     return new Promise((resolve) => {
       const timer = this.timers.setTimeout(() => {
         this.gapWait = undefined;
         resolve();
-      }, TIMINGS.requestGap);
+      }, ms);
       this.gapWait = { timer, resolve };
     });
+  }
+
+  /** What is left of the 1 s between two requests (a chained cycle too). */
+  gapLeft(mono) {
+    if (this.lastRequestMono === undefined) return 0;
+    return Math.max(
+      0,
+      Math.min(TIMINGS.requestGap, this.lastRequestMono + TIMINGS.requestGap - mono),
+    );
   }
 
   // --- Network -------------------------------------------------------------------
@@ -522,6 +569,7 @@ export class HazardApp {
       });
     } finally {
       if (this.inflight === controller) this.inflight = undefined;
+      this.lastRequestMono = this.monotonic();
     }
     const mono = this.monotonic();
     const server = parseDateHeader(answer.headers?.date);
@@ -552,14 +600,20 @@ export class HazardApp {
     return keys;
   }
 
-  /** Keys without a reading in the language of the texts (or, for avalanche, the municipality). */
-  missingKeys() {
+  /**
+   * Keys without a reading in the language of the texts (or, for avalanche,
+   * the municipality), and not tried in that language for an interval: a key
+   * in error is never read again sooner than the interval.
+   */
+  missingKeys(mono = this.monotonic()) {
     const lang = this.textLanguage;
     const watched = new Set(this.watched().map((w) => w.municipality));
     return this.readingKeys().filter((key) => {
+      const tried = this.attemptMono.get(key);
+      if (tried && tried.lang === lang && mono - tried.mono < this.config.pollMs) return false;
       const reading = this.memory.readings[key];
       if (!reading || reading.lang !== lang) return true;
-      if (key === 'avalanche') {
+      if (key === 'avalanche' && !reading.complete) {
         const covered = new Set(reading.municipalities ?? []);
         return [...watched].some((m) => !covered.has(m));
       }
@@ -579,28 +633,39 @@ export class HazardApp {
     const [start, end] = this.rangeOf(t);
     const lang = this.textLanguage;
     if (key === 'avalanche') {
-      const municipalities = this.watched().map((w) => w.municipality);
       const { json, server } = await this.request(
         `${API_PATHS.avalanche}/RegionSummary/Detail/${LANG_KEYS[lang]}/${start}/${end}`,
         LIMITS.avalancheBytes,
       );
-      const warnings = parseAvalancheSummary(json, { municipalities, language: lang });
-      return { warnings, server, name: '', municipalities };
+      // Every region kept (in memory): a municipality added later needs no new request.
+      const warnings = parseAvalancheSummary(json, { language: lang });
+      return { warnings, server, name: '', municipalities: [], complete: true };
     }
     const [hazard, municipality] = key.split(':');
     const { json, server } = await this.request(
       `${API_PATHS[hazard]}/Warning/Municipality/${municipality}/${LANG_KEYS[lang]}/${start}/${end}`,
       LIMITS.municipalityBytes,
     );
-    const { name, warnings } = parseMunicipalityWarnings(json, {
-      hazard,
-      municipality,
-      language: lang,
-    });
-    return { warnings, server, name };
+    try {
+      const { name, warnings } = parseMunicipalityWarnings(json, {
+        hazard,
+        municipality,
+        language: lang,
+      });
+      return { warnings, server, name };
+    } catch (err) {
+      // A number in NVE's own list that the answer does not name: a bad answer, not a wrong number.
+      if (
+        err.kind === 'unknown_place' &&
+        this.memory.municipalities?.list.some((m) => m.id === municipality)
+      ) {
+        throw new NveError('bad_response', 'the answer names no warning for this municipality');
+      }
+      throw err;
+    }
   }
 
-  /** A 429 or a 5xx: every request paused (Retry-After, else growing), kept in /data. */
+  /** A 429 or a 5xx: every request paused (Retry-After, else growing), kept in /data (save it). */
   setPause(err) {
     const streak = (this.memory.pause?.streak ?? 0) + 1;
     const grown = TIMINGS.pauseMin * 2 ** Math.min(streak - 1, 12);
@@ -618,7 +683,7 @@ export class HazardApp {
     const generation = this.generation;
     const mono = this.monotonic();
     if (this.pauseLeft(mono) > 0) return;
-    const keys = only === 'missing' ? this.missingKeys() : this.readingKeys();
+    const keys = only === 'missing' ? this.missingKeys(mono) : this.readingKeys();
     const listDue =
       this.config.municipalities.length > 0 &&
       (!this.memory.municipalities ||
@@ -629,17 +694,23 @@ export class HazardApp {
       if (only !== 'missing') this.lastReadAt = mono;
       return;
     }
+    const wall = this.now();
     if (only !== 'missing') {
       this.lastReadAt = mono;
-      // The attempt reaches /data before the first byte: a restart loop never reads faster.
-      this.memory.lastAttemptAt = this.now();
-      await this.save();
+      this.memory.lastAttemptAt = wall;
     }
-    let first = true;
-    let failure;
+    // The attempts reach /data before the first byte: a restart loop, a device
+    // updated or a reconnection never reads a key faster than the interval.
+    const lang = this.textLanguage;
+    for (const key of keys) {
+      this.attemptMono.set(key, { mono, lang });
+      this.memory.attempts[key] = { at: wall, lang };
+    }
+    await this.save();
+    const failures = [];
     const step = async (fn) => {
-      if (!first) await this.gap();
-      first = false;
+      const wait = this.gapLeft(this.monotonic());
+      if (wait > 0) await this.gap(wait);
       if (this.closed || generation !== this.generation) throw new NveError('aborted', 'stopped');
       return fn();
     };
@@ -667,7 +738,9 @@ export class HazardApp {
             name: result.name,
             lang: this.textLanguage,
             warnings: result.warnings,
-            ...(key === 'avalanche' ? { municipalities: result.municipalities } : {}),
+            ...(key === 'avalanche'
+              ? { municipalities: result.municipalities, complete: result.complete }
+              : {}),
           };
           this.okMono.set(key, this.monotonic());
           this.memory.pause = null;
@@ -676,23 +749,32 @@ export class HazardApp {
             throw err;
           }
           // One entry in error: only itself (the others are read).
-          failure = { key, err };
+          failures.push({ key, err });
           this.logger.warn(`Reading ${key} failed: ${errorReason(err)}`);
         }
       }
     } catch (err) {
       if (err.kind === 'aborted') return;
       this.setPause(err);
-      failure = { key: 'all', err };
+      failures.push({ key: 'all', err });
       this.logger.warn(`NVE paused the readings: ${errorReason(err)}`);
     }
     if (this.closed || generation !== this.generation) return;
-    if (failure) {
+    if (failures.length) {
+      // Every failure of the cycle: the unknown places each said, the other reasons together.
+      const places = [
+        ...new Set(
+          failures.filter((f) => f.err.kind === 'unknown_place').map((f) => f.key.split(':')[1]),
+        ),
+      ];
+      const others = failures.filter((f) => f.err.kind !== 'unknown_place');
+      const reasons = [...new Set(others.map((f) => errorReason(f.err)))];
       this.problem = {
-        reason: errorReason(failure.err),
+        reason: reasons.slice(0, 3).join('; ') + (reasons.length > 3 ? '…' : ''),
+        failing: others.length > 0,
         since: this.problem?.since ?? this.now(),
-        retired: failure.err.kind === 'http' && failure.err.status === 404,
-        place: failure.err.kind === 'unknown_place' ? failure.key.split(':')[1] : undefined,
+        retired: others.some((f) => f.err.kind === 'http' && f.err.status === 404),
+        places,
       };
     } else {
       this.problem = undefined;
@@ -710,7 +792,11 @@ export class HazardApp {
     const key = hazard === 'avalanche' ? 'avalanche' : `${hazard}:${municipality}`;
     const reading = this.memory.readings[key];
     if (!reading || reading.lang !== this.textLanguage) return undefined;
-    if (hazard === 'avalanche' && !(reading.municipalities ?? []).includes(municipality)) {
+    if (
+      hazard === 'avalanche' &&
+      !reading.complete &&
+      !(reading.municipalities ?? []).includes(municipality)
+    ) {
       return undefined;
     }
     const ok = this.okMono.get(key);
@@ -798,7 +884,7 @@ export class HazardApp {
               placeName: w.name,
               hazard,
               evaluation: result,
-              fired: this.memory.fired,
+              fired: { ...this.memory.fired, ...this.memory.outbox },
               language: this.config.language,
             }),
           );
@@ -813,20 +899,72 @@ export class HazardApp {
     await this.sendEvents(pending);
   }
 
-  /** The scene events, each sent only once its key is saved in /data. */
+  /**
+   * The scene events: each one goes first to the outbox of /data ("to send"),
+   * and only once that is saved is it sent; it is marked sent ("fired") only
+   * after Gladys accepted it. A failure that may pass (network, 5xx, 429,
+   * timeout) is tried again at the next evaluations, 1 min apart at least,
+   * until the end of its warning period (and 50 tries at most); a refusal for
+   * good (400, 404) is not sent again and is said in the status.
+   */
   async sendEvents(pending) {
-    if (pending.length === 0) return;
-    for (const { key } of pending) this.memory.fired[key] = this.now();
-    if (!(await this.save())) {
-      // Not saved: not sent (sent later, once /data takes it).
-      for (const { key } of pending) delete this.memory.fired[key];
-      return;
+    const fresh = pending.filter((p) => !this.memory.outbox[p.key]);
+    if (fresh.length) {
+      for (const p of fresh) {
+        this.memory.outbox[p.key] = { event: p.event, until: p.until, tries: 0 };
+      }
+      if (!(await this.save())) {
+        // Not saved: not sent (sent later, once /data takes it).
+        for (const p of fresh) delete this.memory.outbox[p.key];
+        return;
+      }
     }
-    for (const { event } of pending) {
-      if (this.closed) return;
-      await this.gladys
-        .publishSceneEvent(event.key, event.data)
-        .catch((err) => this.logger.warn(`Scene event ${event.key} failed: ${err.message}`));
+    await this.flushOutbox();
+  }
+
+  async flushOutbox() {
+    let changed = false;
+    for (const [key, entry] of Object.entries(this.memory.outbox)) {
+      if (this.closed) break;
+      const mono = this.monotonic();
+      if (entry.until <= this.sourceNow(mono) || entry.tries >= EVENT_TRIES) {
+        delete this.memory.outbox[key];
+        this.outboxNext.delete(key);
+        changed = true;
+        this.logger.warn(`Scene event ${key} given up after ${entry.tries} tries`);
+        continue;
+      }
+      if ((this.outboxNext.get(key) ?? -Infinity) > mono) continue;
+      entry.tries += 1;
+      changed = true;
+      try {
+        await this.gladys.publishSceneEvent(entry.event.key, entry.event.data);
+        delete this.memory.outbox[key];
+        this.outboxNext.delete(key);
+        this.memory.fired[key] = this.now();
+      } catch (err) {
+        const status = err?.status;
+        if (
+          Number.isInteger(status) &&
+          status >= 400 &&
+          status < 500 &&
+          status !== 408 &&
+          status !== 429
+        ) {
+          delete this.memory.outbox[key];
+          this.outboxNext.delete(key);
+          this.memory.fired[key] = this.now();
+          this.eventRefused = { status };
+          this.logger.warn(`Scene event ${key} refused by Gladys (HTTP ${status}): not sent again`);
+        } else {
+          this.outboxNext.set(key, this.monotonic() + TIMINGS.eventRetry);
+          this.logger.warn(`Scene event ${key} failed, tried again later: ${err?.message ?? err}`);
+        }
+      }
+    }
+    if (changed) {
+      await this.save();
+      if (this.eventRefused) await this.publishStatus();
     }
   }
 
@@ -848,7 +986,8 @@ export class HazardApp {
       else if (p.error === 'ambiguous') notes.push(T.ambiguousPlace(p.entry, p.matches));
       else if (p.error === 'no_list') notes.push(T.noList(p.entry));
     }
-    if (this.problem?.place) notes.push(T.unknownPlace(this.problem.place));
+    for (const place of this.problem?.places ?? []) notes.push(T.unknownPlace(place));
+    if (this.eventRefused) notes.push(T.eventRefused(this.eventRefused.status));
     if (this.config.invalid.length) notes.push(T.invalidEntries(this.config.invalid));
     if (this.config.dropped) notes.push(T.tooMany(this.config.municipalities.length));
     return notes;
@@ -872,7 +1011,7 @@ export class HazardApp {
       return this.setStatus(true, join(T.paused(until), ...notes), { force });
     }
     if (this.problem?.retired) return this.setStatus(false, T.retired, { force });
-    if (this.problem && !this.problem.place) {
+    if (this.problem?.failing) {
       const fresh = this.readingKeys().some((k) => {
         const ok = this.okMono.get(k);
         return ok !== undefined && mono - ok <= this.staleMs;
@@ -965,7 +1104,7 @@ export class HazardApp {
       lines.push(T.test.place({ id: w.municipality, name: w.name }, levelsLine(levels)));
     }
     if (watched.length === 0 && this.places.length === 0) lines.push(T.test.none);
-    if (this.problem) lines.push(T.failing(this.problem.reason, this.problem.since));
+    if (this.problem?.failing) lines.push(T.failing(this.problem.reason, this.problem.since));
     this.lastTest = join(...lines);
     return this.lastTest;
   }
@@ -990,7 +1129,10 @@ export class HazardApp {
         this.resolvePlaces();
       } catch (err) {
         this.listFailedMono = mono;
-        if (err.kind === 'rate_limited' || err.kind === 'unavailable') this.setPause(err);
+        if (err.kind === 'rate_limited' || err.kind === 'unavailable') {
+          this.setPause(err);
+          await this.save();
+        }
         return T.search.failed(errorReason(err));
       }
     }

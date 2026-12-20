@@ -8,7 +8,7 @@ human contributors.
 A Gladys Assistant **external integration** of type `device`: a Node.js
 service (Node 22+, ESM, no build step) in its own sandboxed Docker container,
 talking to Gladys through `@gladysassistant/integration-sdk` (^0.16.1). It
-reads the open API of **NVE** (api.nve.no, no key, NLOD 2.0) and turns the
+reads the open API of **NVE** (api.nve.no, no key, NLOD read under 2.0) and turns the
 flood, landslide and avalanche warnings of the municipalities typed in the
 configuration into devices (level today, tomorrow, whole text), one scene
 trigger, one scene action and a dashboard widget. Unofficial: not affiliated
@@ -55,9 +55,11 @@ test/helpers/     a fake NVE API (synthetic answers), virtual and real clocks
 ## Rules that must not regress
 
 - **A warning is shown whole** (NVE: "not complete unless all its data is
-  presented"): every part, in NVE's order; a bound cuts only between two parts
+  presented"): every part that carries meaning (heights with the upper level,
+  tendency, times, places...), NVE's text unchanged; a list over its bound says
+  how many items are left; a bound cuts only between two parts
   and says so with the link to varsom.no (`joinParts`).
-- **Attribution** "Varsler fra <service> i Norge og www.varsom.no" + NLOD 2.0
+- **Attribution** "Varsler fra <service> i Norge og www.varsom.no" + "NLOD (read under 2.0)"
   in the status, the configuration screen, every warning text, the widget, the
   scene action, the docs, README and THIRD_PARTY_NOTICES.md.
 - **0 is not "no danger"**: 1 is green / low. 0 = not assessed or unknown.
@@ -67,10 +69,15 @@ test/helpers/     a fake NVE API (synthetic answers), virtual and real clocks
 - **Pace**: one full cycle per interval (15 min at least), the time of the
   attempt saved in /data before the first request; one request at a time, 1 s
   apart; 429/5xx pause every request (Retry-After, 1 min doubled, 6 h max),
-  kept in /data. The Test button never reads again once a reading exists.
+  kept in /data (Retry-After of a 5xx too). Each reading key keeps its attempt
+  time in /data: a device added or updated, a reconnection or a save never
+  reads a key again before the interval. The Test button never reads again
+  once a reading exists.
 - **What is in force** is decided on the clock of NVE (its `Date` header moved
   on by the monotonic clock); pauses and staleness on the monotonic clock.
-- **Scene events** are sent only after their key is saved in /data.
+- **Scene events** go to the outbox of /data first, are sent only once it is
+  saved, and are marked sent only after Gladys took them; transient failures
+  are tried again until the end of the period, 400/404 given up and said.
 - **/data** unreadable (EACCES, EIO, EISDIR, > 1 MB) is not empty: nothing is
   read, it is tried again every 10 s; a torn file is moved to `.bad`. What is
   saved stays under 1 MB (the cache goes first).

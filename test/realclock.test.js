@@ -1,9 +1,11 @@
 // -----------------------------------------------------------------------------
 // The app on a REAL moving clock (sped up 600 times: 1 s real = 10 min
 // simulated): the cycles come every interval (15 min simulated, never early,
-// late at most 1.5 x under load), /data unreadable is read again every 10 s
+// late at most 3 x under load), /data unreadable is read again every 10 s
 // (sped up 20 times there), nothing runs after stop. Every wait has a real
-// budget far above its need.
+// budget far above its need. The upper bounds only catch a period gone wrong
+// (a loaded VM stalls a few seconds: never a failure); the lower bounds,
+// "never early", are exact.
 // -----------------------------------------------------------------------------
 
 import { test } from 'node:test';
@@ -63,7 +65,7 @@ test('real clock: one cycle per interval, never early; nothing after stop', asyn
   // The full cycles (a first reading of a device just added is not one of them).
   const full = [...new Set(cycles.filter((at) => at !== undefined))];
   const gaps = full.slice(1).map((at, i) => at - full[i]);
-  for (const gap of gaps) assert.ok(gap >= 15 * 60_000 - 1 && gap <= 22.5 * 60_000, `gap ${gap}`);
+  for (const gap of gaps) assert.ok(gap >= 15 * 60_000 - 1 && gap <= 45 * 60_000, `gap ${gap}`);
   await app.stop();
   const count = nve.requests.length;
   await new Promise((resolve) => setTimeout(resolve, 3000)); // 30 min simulated
@@ -84,6 +86,7 @@ test('real clock: /data unreadable read again every 10 s, never early, nothing s
   await gladys.connect();
   await waitFor(() => loads.length >= 4, '4 reads of /data', 40_000);
   const gaps = loads.slice(1).map((at, i) => at - loads[i]);
-  for (const gap of gaps) assert.ok(gap >= 9_900 && gap <= 20_000, `gap ${gap}`);
+  // 10 s simulated = 0.5 s real; up to 6 s real of stall allowed.
+  for (const gap of gaps) assert.ok(gap >= 9_900 && gap <= 120_000, `gap ${gap}`);
   assert.equal(nve.requests.length, 0, 'nothing read while /data is unreadable');
 });

@@ -3,12 +3,15 @@
 //
 // When the level in force of a hazard for a municipality is 2 or more
 // (yellow / moderate and above), one event per level mark reached, once per
-// warning period (its start, `validFrom`): the trigger field `min_level` is
-// matched by equality, so "at least orange" is the event of mark 3. The keys
-// already sent are kept in /data, and an event is sent only once its key is
-// saved there (src/app.js): a restart, a reconnection or the same warning
-// read again never sends it twice. A level that rises during the period
-// sends the marks newly reached; one that falls sends nothing.
+// warning period (its start, `validFrom`; NVE publishes one warning per day,
+// so an orange warning over 3 days fires on each of the 3 days): the trigger
+// field `min_level` is matched by equality, so "at least orange" is the event
+// of mark 3. An event goes to the outbox of /data first and is sent only once
+// that is saved; it is marked sent only after Gladys accepted it, tried again
+// until the end of the period otherwise (src/app.js): a restart, a
+// reconnection or the same warning read again never sends it twice. A level
+// that rises during the period sends the marks newly reached; one that falls
+// sends nothing.
 // -----------------------------------------------------------------------------
 
 import { LIMITS, SCENE_TRIGGERS } from './constants.js';
@@ -28,7 +31,8 @@ export function warningsText(list, max, language) {
 
 /**
  * The events to send for one hazard of one municipality:
- * [{ key (to save first), event: { key, data } }].
+ * [{ key (to save first), until (end of the period), event: { key, data } }].
+ * Only the rated warnings count (an unrated avalanche region is no warning).
  */
 export function levelEvents({
   deviceId,
@@ -51,6 +55,7 @@ export function levelEvents({
     if (fired[key]) continue;
     out.push({
       key,
+      until: validTo + 1000,
       event: {
         key: SCENE_TRIGGERS.RAISED,
         data: {

@@ -1,9 +1,10 @@
 // -----------------------------------------------------------------------------
 // What /data keeps across restarts (/data/norway-hazard-warnings.json, mode
 // 0600): the pause after a 429 or a 5xx; when the last reading started (a
-// restart never reads sooner); the list of municipalities of NVE with its
+// restart never reads sooner) and of each reading key; the list of municipalities of NVE with its
 // date; the last warnings read, with the time they were read (the cache,
-// shown with its date, unknown once too old); the scene events already sent.
+// shown with its date, unknown once too old); the scene events still to send
+// (outbox) and those already sent.
 // No secret: the API is open. Written through a temporary file (fsync), a
 // rename and an fsync of the directory, one save after the other. A missing file is empty;
 // a file that cannot be read (EACCES, EIO, EISDIR, too large) is NOT empty:
@@ -12,7 +13,7 @@
 
 import { open, readFile, rename, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { HAZARDS, LIMITS, MAX_LEVEL, TIMINGS } from './constants.js';
+import { HAZARDS, LIMITS, MAX_LEVEL, SCENE_TRIGGERS, TIMINGS } from './constants.js';
 
 const MAX_BYTES = 1024 * 1024;
 
@@ -204,27 +205,60 @@ function readingOf(key, raw, now) {
   return reading;
 }
 
+const EVENT_VALUE = (v) =>
+  (typeof v === 'string' && v.length <= 2000 && !CONTROL.test(v.replace(/\n/g, ''))) ||
+  (typeof v === 'number' && Number.isFinite(v));
+
+/** A scene event of the outbox: { event: { key, data }, until, tries }; null when not one. */
+function outboxOf(raw) {
+  if (!isObject(raw) || !isObject(raw.event) || !isObject(raw.event.data)) return null;
+  if (raw.event.key !== SCENE_TRIGGERS.RAISED || !finite(raw.until)) return null;
+  if (!Number.isInteger(raw.tries) || raw.tries < 0) return null;
+  const entries = Object.entries(raw.event.data);
+  if (entries.length > 20 || !entries.every(([, v]) => EVENT_VALUE(v))) return null;
+  return {
+    event: { key: raw.event.key, data: Object.fromEntries(entries) },
+    until: raw.until,
+    tries: Math.min(raw.tries, 1000),
+  };
+}
+
 /** The persisted state, repaired; wall dates of the future brought back to `now`. */
 export function normalizeMemory(raw, now) {
   const pause = raw?.pause;
   const munis = raw?.municipalities;
   const memory = {
+    // An ended pause keeps its streak: the next failure after a restart doubles on.
     pause:
-      pause &&
-      finite(pause.until) &&
-      pause.until > now &&
-      Number.isInteger(pause.streak) &&
-      pause.streak >= 0
+      pause && finite(pause.until) && Number.isInteger(pause.streak) && pause.streak >= 0
         ? {
             until: Math.min(pause.until, now + TIMINGS.pauseMax),
             streak: Math.min(pause.streak, 20),
           }
         : null,
     lastAttemptAt: past(raw?.lastAttemptAt, now),
+    attempts: {},
     municipalities: null,
     readings: {},
+    outbox: {},
     fired: {},
   };
+  for (const [key, value] of Object.entries(isObject(raw?.attempts) ? raw.attempts : {}).slice(
+    0,
+    2 * 50 + 1,
+  )) {
+    const at = past(value?.at, now);
+    if (READING_KEY.test(key) && at !== null && ['en', 'nb'].includes(value.lang)) {
+      memory.attempts[key] = { at, lang: value.lang };
+    }
+  }
+  for (const [key, value] of Object.entries(isObject(raw?.outbox) ? raw.outbox : {}).slice(
+    0,
+    200,
+  )) {
+    const entry = FIRED_KEY.test(key) ? outboxOf(value) : null;
+    if (entry) memory.outbox[key] = entry;
+  }
   if (isObject(munis) && Array.isArray(munis.list) && past(munis.at, now) !== null) {
     const list = munis.list
       .slice(0, 1000)
