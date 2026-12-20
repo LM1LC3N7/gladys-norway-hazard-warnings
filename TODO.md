@@ -129,3 +129,7 @@
   (`AvalancheWarningByCoordinates`), and the municipality from Kartverket.
 - A trigger for tomorrow's level (a warning announced the day before).
 - Ice warnings (`isvarsling`) when NVE opens them in the API.
+
+## Next patch
+
+Next patch: r2 minors N1-N5 (Gladys 429/408 retried, real EVENT_TRIES cap, clear eventRefused, name all omitted fields, docs/en.md:154 doubled word); confirm Farevarsel.
