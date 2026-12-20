@@ -1,6 +1,6 @@
 {
   "name": "gladys-norway-hazard-warnings",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Norwegian flood, landslide and avalanche warnings (NVE open data, varsom.no) for the municipalities you choose, in Gladys Assistant. Unofficial, not affiliated with NVE.",
   "type": "module",

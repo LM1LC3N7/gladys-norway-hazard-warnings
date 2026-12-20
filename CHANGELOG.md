@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
 ### Added
 
 - Norwegian flood, landslide and avalanche warnings of NVE (varsom.no) for up
@@ -48,3 +50,6 @@ the notes of the version's GitHub Release.
 ### Security
 
 - `ws` 8.23.2 in the lock (GHSA-37g9-w4hg-h9qr), through the SDK.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-norway-hazard-warnings/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-norway-hazard-warnings/releases/tag/v0.1.1
