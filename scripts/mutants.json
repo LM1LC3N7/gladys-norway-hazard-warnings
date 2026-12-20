@@ -1,0 +1,182 @@
+[
+  {
+    "name": "a warning that does not name the municipality read as its level (NVE answers green for any number)",
+    "file": "src/model.js",
+    "from": "    if (!municipalitiesOf(item).includes(municipality)) continue;",
+    "to": ""
+  },
+  {
+    "name": "an empty level read as 0",
+    "file": "src/model.js",
+    "from": "  if (!/^\\d$/.test(text.trim())) return null;",
+    "to": "  if (!/^\\d*$/.test(text.trim())) return null;"
+  },
+  {
+    "name": "an unreadable level of a warning in force ignored",
+    "file": "src/model.js",
+    "from": "  if (warnings.some((w) => w.level === null)) return null;",
+    "to": ""
+  },
+  {
+    "name": "an unrated avalanche region (0) lowering nothing, but a rated one ignored",
+    "file": "src/model.js",
+    "from": "  return Math.max(0, ...warnings.map((w) => w.level));",
+    "to": "  return Math.max(0, warnings[0].level);"
+  },
+  {
+    "name": "a bounded text cut inside a part",
+    "file": "src/model.js",
+    "from": "    if (size + add + reserve > max) break;",
+    "to": "    if (size + add > max) break;"
+  },
+  {
+    "name": "the last second of a warning (06:59:59) left out",
+    "file": "src/model.js",
+    "from": "export const inForceAt = (w, t) => w.validFrom <= t && t < w.validTo + 1000;",
+    "to": "export const inForceAt = (w, t) => w.validFrom <= t && t < w.validTo;"
+  },
+  {
+    "name": "a number missing from the list of NVE offered anyway",
+    "file": "src/model.js",
+    "from": "    return known ? { place: known } : { error: 'unknown', matches: [] };",
+    "to": "    return { place: known ?? { id: text, name: '', county: '' } };"
+  },
+  {
+    "name": "local times read as UTC",
+    "file": "src/time.js",
+    "from": "  return asUtc - osloOffset(asUtc - osloOffset(asUtc));",
+    "to": "  return asUtc;"
+  },
+  {
+    "name": "the offset checked once only (changes of time)",
+    "file": "src/time.js",
+    "from": "  return asUtc - osloOffset(asUtc - osloOffset(asUtc));",
+    "to": "  return asUtc - osloOffset(asUtc);"
+  },
+  {
+    "name": "yesterday's warning (in force until 06:59) not read",
+    "file": "src/app.js",
+    "from": "    return [addDays(today, -1), addDays(today, DAYS_READ - 1)];",
+    "to": "    return [today, addDays(today, DAYS_READ - 1)];"
+  },
+  {
+    "name": "a level kept however old",
+    "file": "src/app.js",
+    "from": "    if (ok === undefined || mono - ok > this.staleMs) return undefined;",
+    "to": "    if (ok === undefined) return undefined;"
+  },
+  {
+    "name": "a cycle during a pause",
+    "file": "src/app.js",
+    "from": "    if (this.pauseLeft(mono) > 0) return;",
+    "to": ""
+  },
+  {
+    "name": "the pause not growing",
+    "file": "src/app.js",
+    "from": "    const grown = TIMINGS.pauseMin * 2 ** Math.min(streak - 1, 12);",
+    "to": "    const grown = TIMINGS.pauseMin;"
+  },
+  {
+    "name": "Retry-After ignored",
+    "file": "src/app.js",
+    "from": "Math.max(TIMINGS.pauseMin, err.retryAfter ?? 0, grown)",
+    "to": "Math.max(TIMINGS.pauseMin, grown)"
+  },
+  {
+    "name": "the pause of /data forgotten at a restart",
+    "file": "src/app.js",
+    "from": "      this.pause = { due: mono + Math.min(this.memory.pause.until - now, TIMINGS.pauseMax) };",
+    "to": ""
+  },
+  {
+    "name": "the time of the last attempt of /data forgotten at a restart",
+    "file": "src/app.js",
+    "from": "      this.lastReadAt = mono - (now - this.memory.lastAttemptAt);",
+    "to": ""
+  },
+  {
+    "name": "the interval not kept",
+    "file": "src/app.js",
+    "from": "    const due = this.lastReadAt === undefined ? mono : this.lastReadAt + this.config.pollMs;",
+    "to": "    const due = this.lastReadAt === undefined ? mono : this.lastReadAt + 60_000;"
+  },
+  {
+    "name": "an HTML page with status 200 read as JSON",
+    "file": "src/app.js",
+    "from": "    if (type && !/json/i.test(type)) throw new NveError('bad_response', 'answer is not JSON');",
+    "to": ""
+  },
+  {
+    "name": "a scene event sent although /data did not save it",
+    "file": "src/app.js",
+    "from": "    if (!(await this.save())) {",
+    "to": "    if (!(await this.save()) && false) {"
+  },
+  {
+    "name": "a scene event sent twice",
+    "file": "src/triggers.js",
+    "from": "    if (fired[key]) continue;",
+    "to": ""
+  },
+  {
+    "name": "a request after stop",
+    "file": "src/app.js",
+    "from": "    if (this.closed) throw new NveError('aborted', 'stopped');",
+    "to": ""
+  },
+  {
+    "name": "the request in flight not cut by stop",
+    "file": "src/app.js",
+    "from": "    this.inflight?.abort();\n    if (this.loaded) {",
+    "to": "    if (this.loaded) {"
+  },
+  {
+    "name": "stop waiting for a hanging save",
+    "file": "src/app.js",
+    "from": "        TIMINGS.stopSave,\n        this.timers,",
+    "to": "        3_600_000,\n        this.timers,"
+  },
+  {
+    "name": "an entry in error stopping the others",
+    "file": "src/app.js",
+    "from": "          // One entry in error: only itself (the others are read).\n          failure = { key, err };",
+    "to": "          failure = { key, err };\n          throw Object.assign(err, { kind: 'rate_limited' });"
+  },
+  {
+    "name": "missing texts of a new language not read",
+    "file": "src/app.js",
+    "from": "      if (!reading || reading.lang !== lang) return true;",
+    "to": "      if (!reading) return true;"
+  },
+  {
+    "name": "a file of /data over 1 MB read",
+    "file": "src/store.js",
+    "from": "      if (!(info.size <= MAX_BYTES)) throw new StoreUnreadable('too large');",
+    "to": ""
+  },
+  {
+    "name": "a pause of /data longer than 6 h kept",
+    "file": "src/store.js",
+    "from": "            until: Math.min(pause.until, now + TIMINGS.pauseMax),",
+    "to": "            until: pause.until,"
+  },
+  {
+    "name": "an answer over its bound read",
+    "file": "src/http.js",
+    "from": "          if (size > maxBytes) {",
+    "to": "          if (false) {"
+  },
+  {
+    "name": "a 5xx not a pause",
+    "file": "src/http.js",
+    "from": "  if (status >= 500 && status <= 599) {",
+    "to": "  if (status >= 600) {"
+  },
+  {
+    "name": "the widget dropping the cards beyond 8 silently",
+    "file": "src/widget.js",
+    "from": "  if (items.length > 8) {",
+    "to": "  if (false) {"
+  }
+]

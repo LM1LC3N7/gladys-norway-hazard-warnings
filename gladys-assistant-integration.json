@@ -1,177 +1,503 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Norway hazard warnings",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Unofficial: Norwegian flood, landslide and avalanche warnings for your municipality.",
+    "fr": "Non officiel : vigilances crues, glissements et avalanches de votre commune norvégienne."
   },
-  "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
-  "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "version": "0.1.0",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-norway-hazard-warnings:0.1.0",
+  "gladys_version": ">=5.3.0",
+  "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-norway-hazard-warnings/main/cover.png",
+  "categories": ["environment", "security"],
+  "countries": ["NO"],
+  "transports": ["cloud"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Official Norwegian warnings in Gladys",
+        "fr": "Les vigilances officielles norvégiennes dans Gladys"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Unofficial connector, not affiliated with NVE (Norwegian Water Resources and Energy Directorate). It reads the open NVE API (no account, no key): the flood, landslide and avalanche warnings published on varsom.no for the municipalities you type below. One device per municipality with the level of today and tomorrow and the whole warning, a \"warning level reached\" scene trigger, a scene action and a dashboard widget. The texts are NVE's, in English or Norwegian. This is NOT a safety system: follow the authorities. Varsler fra Flomvarslingen, Jordskredvarslingen og Snøskredvarslingen i Norge og www.varsom.no (NLOD 2.0).",
+        "fr": "Connecteur non officiel, sans lien avec NVE (Direction norvégienne des ressources en eau et de l'énergie). Il lit l'API ouverte de NVE (sans compte ni clé) : les avertissements de crue, de glissement de terrain et d'avalanche publiés sur varsom.no pour les communes saisies ci-dessous. Un appareil par commune avec le niveau du jour et du lendemain et l'avertissement en entier, un déclencheur de scène « niveau de vigilance atteint », une action de scène et un widget. Les textes sont ceux de NVE, en anglais ou en norvégien. Ce n'est PAS un système de sécurité : suivez les autorités. Varsler fra Flomvarslingen, Jordskredvarslingen og Snøskredvarslingen i Norge og www.varsom.no (NLOD 2.0)."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://www.varsom.no/en/",
+          "label": {
+            "en": "Varsom.no (official warnings)",
+            "fr": "Varsom.no (vigilances officielles)"
+          }
+        },
+        {
+          "url": "https://api.nve.no/doc/",
+          "label": {
+            "en": "NVE open API (the data used)",
+            "fr": "API ouverte de NVE (les données utilisées)"
+          }
+        },
+        {
+          "url": "https://data.norge.no/nlod/en/2.0",
+          "label": {
+            "en": "NLOD 2.0 licence",
+            "fr": "Licence NLOD 2.0"
+          }
+        },
+        {
+          "url": "https://github.com/LM1LC3N7/gladys-norway-hazard-warnings/blob/main/docs/fr.md",
+          "label": {
+            "en": "Guide (French)",
+            "fr": "Guide (français)"
+          }
+        },
+        {
+          "url": "https://github.com/LM1LC3N7/gladys-norway-hazard-warnings/blob/main/docs/en.md",
+          "label": {
+            "en": "Guide (English)",
+            "fr": "Guide (anglais)"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
-      },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
-    },
-    {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
-      },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
+      "key": "municipalities",
+      "type": "string",
       "required": false,
-      "default": "celsius",
+      "label": {
+        "en": "Municipalities to watch",
+        "fr": "Communes à surveiller"
+      },
+      "description": {
+        "en": "Norwegian municipalities by number (4 digits) or name, separated by commas (10 at most): each one is offered in the Discovery tab. The \"Search a municipality\" button finds the number.",
+        "fr": "Communes norvégiennes par numéro (4 chiffres) ou par nom, séparées par des virgules (10 au plus) : chacune est proposée dans l'onglet Découverte. Le bouton « Chercher une commune » donne le numéro."
+      },
+      "placeholder": {
+        "en": "e.g. 4601, Tromsø",
+        "fr": "ex. 4601, Tromsø"
+      }
+    },
+    {
+      "key": "hazards",
+      "type": "multi_select",
+      "required": false,
+      "default": ["flood", "landslide", "avalanche"],
+      "label": {
+        "en": "Hazards",
+        "fr": "Risques"
+      },
+      "description": {
+        "en": "The warnings to read. None checked: all of them. Avalanche warnings exist only for the mountain regions NVE rates, in winter.",
+        "fr": "Les avertissements à lire. Aucun coché : tous. Les bulletins d'avalanche n'existent que pour les régions de montagne évaluées par NVE, en hiver."
+      },
       "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+        {
+          "value": "flood",
+          "label": {
+            "en": "Flood",
+            "fr": "Crue"
+          }
+        },
+        {
+          "value": "landslide",
+          "label": {
+            "en": "Landslide",
+            "fr": "Glissement de terrain"
+          }
+        },
+        {
+          "value": "avalanche",
+          "label": {
+            "en": "Avalanche",
+            "fr": "Avalanche"
+          }
+        }
       ]
     },
     {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
-      "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
-      },
+      "key": "language",
+      "type": "select",
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": "en",
+      "label": {
+        "en": "Language",
+        "fr": "Langue"
+      },
+      "description": {
+        "en": "Names of the devices and features. NVE writes its warnings in English and Norwegian: Norwegian gives the texts in Norwegian, the others in English.",
+        "fr": "Noms des appareils et des fonctions. NVE écrit ses avertissements en anglais et en norvégien : norvégien donne les textes en norvégien, les autres en anglais."
+      },
+      "options": [
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais"
+          }
+        },
+        {
+          "value": "fr",
+          "label": {
+            "en": "French (warnings in English)",
+            "fr": "Français (avertissements en anglais)"
+          }
+        },
+        {
+          "value": "nb",
+          "label": {
+            "en": "Norwegian (bokmål)",
+            "fr": "Norvégien (bokmål)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "poll_minutes",
+      "type": "number",
+      "required": false,
+      "default": 30,
+      "min": 15,
+      "max": 180,
+      "label": {
+        "en": "Reading interval (minutes)",
+        "fr": "Intervalle de lecture (minutes)"
+      },
+      "description": {
+        "en": "How often the warnings are read (15 minutes at least). NVE updates them a few times a day.",
+        "fr": "Fréquence de lecture des avertissements (15 minutes au moins). NVE les met à jour quelques fois par jour."
+      }
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
+      "key": "test_connection",
+      "timeout_seconds": 60,
+      "label": {
+        "en": "Test",
+        "fr": "Tester"
+      },
+      "description": {
+        "en": "Shows the municipalities found and their levels from the last reading (starts the first reading if none was made).",
+        "fr": "Affiche les communes trouvées et leurs niveaux d'après la dernière lecture (lance la première lecture si aucune n'a été faite)."
+      }
     },
     {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
-    }
-  ],
-  "scene_triggers": [
-    {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "search_municipality",
+      "timeout_seconds": 30,
+      "label": {
+        "en": "Search a municipality",
+        "fr": "Chercher une commune"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "Finds the Norwegian municipalities whose name contains the text, with their number and county.",
+        "fr": "Trouve les communes norvégiennes dont le nom contient le texte, avec leur numéro et leur comté."
       },
       "fields": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "key": "target",
+          "key": "query",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
-        }
-      ]
-    }
-  ],
-  "scene_actions": [
-    {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
-      },
-      "timeout_seconds": 15,
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ],
-      "outputs": [
-        {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "required": true,
+          "label": {
+            "en": "Part of the name",
+            "fr": "Partie du nom"
+          },
+          "placeholder": {
+            "en": "Bergen",
+            "fr": "Bergen"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "warnings",
+      "label": {
+        "en": "Hazard warnings",
+        "fr": "Vigilances"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Flood, landslide and avalanche levels of a municipality, with the whole warnings in force.",
+        "fr": "Niveaux crue, glissement et avalanche d'une commune, avec les avertissements en cours en entier."
+      },
+      "icon": "alert-triangle",
+      "settings": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "required": true,
+          "label": {
+            "en": "Municipality",
+            "fr": "Commune"
+          }
+        }
+      ]
+    }
+  ],
+  "scene_triggers": [
+    {
+      "key": "warning_level_reached",
+      "label": {
+        "en": "Hazard warning level reached",
+        "fr": "Niveau de vigilance atteint"
+      },
+      "description": {
+        "en": "The level in force of a hazard reaches the chosen level for the municipality. Fires once per warning period and level mark (a rise to a higher mark fires it again). Not a safety system.",
+        "fr": "Le niveau en cours d'un risque atteint le niveau choisi pour la commune. Se déclenche une fois par période d'avertissement et par palier (une hausse vers un palier plus haut le déclenche à nouveau). Pas un système de sécurité."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "required": true,
+          "label": {
+            "en": "Municipality",
+            "fr": "Commune"
+          }
+        },
+        {
+          "key": "hazard",
+          "type": "multi_select",
+          "required": false,
+          "label": {
+            "en": "Hazards (empty: any)",
+            "fr": "Risques (vide : tous)"
+          },
+          "options": [
+            {
+              "value": "flood",
+              "label": {
+                "en": "Flood",
+                "fr": "Crue"
+              }
+            },
+            {
+              "value": "landslide",
+              "label": {
+                "en": "Landslide",
+                "fr": "Glissement de terrain"
+              }
+            },
+            {
+              "value": "avalanche",
+              "label": {
+                "en": "Avalanche",
+                "fr": "Avalanche"
+              }
+            }
+          ]
+        },
+        {
+          "key": "min_level",
+          "type": "select",
+          "required": true,
+          "label": {
+            "en": "Level reached",
+            "fr": "Niveau atteint"
+          },
+          "options": [
+            {
+              "value": "2",
+              "label": {
+                "en": "2 – yellow / moderate",
+                "fr": "2 – jaune / limité"
+              }
+            },
+            {
+              "value": "3",
+              "label": {
+                "en": "3 – orange / considerable",
+                "fr": "3 – orange / marqué"
+              }
+            },
+            {
+              "value": "4",
+              "label": {
+                "en": "4 – red / high",
+                "fr": "4 – rouge / fort"
+              }
+            },
+            {
+              "value": "5",
+              "label": {
+                "en": "5 – very high (avalanche)",
+                "fr": "5 – très fort (avalanche)"
+              }
+            }
+          ]
+        }
+      ],
+      "variables": [
+        {
+          "key": "hazard",
+          "type": "string",
+          "label": {
+            "en": "Hazard (flood, landslide, avalanche)",
+            "fr": "Risque (flood, landslide, avalanche)"
+          }
+        },
+        {
+          "key": "level",
+          "type": "number",
+          "label": {
+            "en": "Level in force",
+            "fr": "Niveau en cours"
+          }
+        },
+        {
+          "key": "level_name",
+          "type": "string",
+          "label": {
+            "en": "Level (name)",
+            "fr": "Niveau (nom)"
+          }
+        },
+        {
+          "key": "municipality",
+          "type": "string",
+          "label": {
+            "en": "Municipality",
+            "fr": "Commune"
+          }
+        },
+        {
+          "key": "title",
+          "type": "string",
+          "label": {
+            "en": "Title",
+            "fr": "Titre"
+          }
+        },
+        {
+          "key": "text",
+          "type": "string",
+          "label": {
+            "en": "Warning (1000 characters, then the link)",
+            "fr": "Avertissement (1000 caractères, puis le lien)"
+          }
+        },
+        {
+          "key": "valid_from",
+          "type": "string",
+          "label": {
+            "en": "Valid from (ISO)",
+            "fr": "Valable à partir de (ISO)"
+          }
+        },
+        {
+          "key": "valid_to",
+          "type": "string",
+          "label": {
+            "en": "Valid until (ISO)",
+            "fr": "Valable jusqu'à (ISO)"
+          }
+        },
+        {
+          "key": "link",
+          "type": "string",
+          "label": {
+            "en": "Link to varsom.no",
+            "fr": "Lien vers varsom.no"
+          }
+        }
+      ]
+    }
+  ],
+  "scene_actions": [
+    {
+      "key": "get_warnings",
+      "label": {
+        "en": "Hazard warnings",
+        "fr": "Vigilances"
+      },
+      "description": {
+        "en": "The levels and the warnings in force for a municipality, from the last reading, for a message or a condition.",
+        "fr": "Les niveaux et les avertissements en cours d'une commune, d'après la dernière lecture, pour un message ou une condition."
+      },
+      "timeout_seconds": 10,
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "required": true,
+          "label": {
+            "en": "Municipality",
+            "fr": "Commune"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "key": "municipality",
+          "type": "string",
+          "label": {
+            "en": "Municipality",
+            "fr": "Commune"
+          }
+        },
+        {
+          "key": "flood_level",
+          "type": "number",
+          "label": {
+            "en": "Flood level (0 unknown, 1-4)",
+            "fr": "Niveau crue (0 inconnu, 1-4)"
+          }
+        },
+        {
+          "key": "flood_level_name",
+          "type": "string",
+          "label": {
+            "en": "Flood level (name)",
+            "fr": "Niveau crue (nom)"
+          }
+        },
+        {
+          "key": "landslide_level",
+          "type": "number",
+          "label": {
+            "en": "Landslide level (0 unknown, 1-4)",
+            "fr": "Niveau glissement (0 inconnu, 1-4)"
+          }
+        },
+        {
+          "key": "landslide_level_name",
+          "type": "string",
+          "label": {
+            "en": "Landslide level (name)",
+            "fr": "Niveau glissement (nom)"
+          }
+        },
+        {
+          "key": "avalanche_level",
+          "type": "number",
+          "label": {
+            "en": "Avalanche danger (0 unknown or not rated, 1-5)",
+            "fr": "Risque avalanche (0 inconnu ou non évalué, 1-5)"
+          }
+        },
+        {
+          "key": "avalanche_level_name",
+          "type": "string",
+          "label": {
+            "en": "Avalanche danger (name)",
+            "fr": "Risque avalanche (nom)"
+          }
+        },
+        {
+          "key": "text",
+          "type": "string",
+          "label": {
+            "en": "Warnings in force, with the attribution",
+            "fr": "Avertissements en cours, avec l'attribution"
+          }
+        }
+      ]
     }
   ]
 }
